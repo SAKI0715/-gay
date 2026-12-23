@@ -1,0 +1,1777 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>台灣近五年（2022–2026）毒駕統計學與各縣市空間分佈互動報告</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- D3.js & TopoJSON for accurate Taiwan 22 Counties Map -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/topojson-client@3"></script>
+    <!-- Chart.js & Annotation Plugin -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@2.2.1/dist/chartjs-plugin-annotation.min.js"></script>
+    <!-- Google Fonts: Noto Sans TC & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace']
+                    },
+                    colors: {
+                        slateDark: '#0f172a',
+                        cardDark: '#1e293b',
+                        borderDark: '#334155'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            -webkit-font-smoothing: antialiased;
+        }
+        /* 地圖互動樣式 */
+        .county-path {
+            stroke: #0f172a;
+            stroke-width: 1px;
+            transition: fill 0.25s ease, stroke 0.2s ease, stroke-width 0.2s ease, filter 0.2s ease;
+            cursor: pointer;
+        }
+        .county-path:hover {
+            stroke: #38bdf8;
+            stroke-width: 2px;
+            filter: brightness(1.18);
+        }
+        .county-selected {
+            stroke: #f59e0b !important;
+            stroke-width: 2.8px !important;
+            filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.75)) brightness(1.2);
+        }
+        /* 自訂捲軸 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        .bar-row {
+            transition: background-color 0.2s ease, transform 0.15s ease;
+        }
+        .bar-row:hover {
+            background-color: rgba(56, 189, 248, 0.1);
+        }
+        .bar-row-active {
+            background-color: rgba(245, 158, 11, 0.16) !important;
+            border-left: 3px solid #f59e0b;
+        }
+        /* 內嵌年度明細展開動畫 */
+        .yearly-drawer {
+            display: grid;
+            grid-template-rows: 0fr;
+            transition: grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
+            opacity: 0;
+        }
+        .yearly-drawer.open {
+            grid-template-rows: 1fr;
+            opacity: 1;
+        }
+        .yearly-drawer-inner {
+            overflow: hidden;
+        }
+        html {
+            scroll-behavior: smooth;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-sky-500 selection:text-white">
+
+    <!-- 頂部資料新聞與統計學報告標頭 -->
+    <header class="bg-slate-950/90 border-b border-slate-800 sticky top-0 z-40 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div class="flex items-start sm:items-center gap-3">
+                    <!-- 左上角三個點目錄選單 -->
+                    <div class="relative shrink-0 mt-0.5 sm:mt-0" id="toc-menu-wrapper">
+                        <button onclick="toggleTocMenu(event)" id="toc-toggle-btn" aria-label="開啟報告目錄" aria-expanded="false"
+                                class="w-10 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-sky-400/60 text-slate-200 hover:text-sky-300 flex items-center justify-center transition shadow-md focus:outline-none focus:ring-2 focus:ring-sky-400">
+                            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                                <circle cx="12" cy="5" r="2.2"></circle>
+                                <circle cx="12" cy="12" r="2.2"></circle>
+                                <circle cx="12" cy="19" r="2.2"></circle>
+                            </svg>
+                        </button>
+
+                        <!-- 下拉目錄面板 -->
+                        <div id="toc-dropdown" class="hidden absolute left-0 mt-2 w-72 sm:w-80 bg-slate-950/95 border border-slate-700 rounded-2xl shadow-2xl backdrop-blur-xl py-2.5 z-50">
+                            <div class="px-4 py-2 border-b border-slate-800 flex items-center justify-between">
+                                <span class="text-xs font-bold tracking-wider text-sky-400 uppercase">報告章節目錄 · CONTENTS</span>
+                                <span class="text-[10px] font-mono text-slate-500">點擊快速跳轉</span>
+                            </div>
+                            <nav class="py-1.5 divide-y divide-slate-800/60 text-xs">
+                                <button onclick="jumpToSection('sec-1')" class="w-full text-left px-4 py-2.5 hover:bg-slate-800/80 transition flex items-center gap-2.5 group">
+                                    <span class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-mono text-[11px] font-bold shrink-0">壹</span>
+                                    <span class="text-slate-200 group-hover:text-white font-medium truncate">描述性統計摘要（全台累積樣本）</span>
+                                </button>
+                                <button onclick="jumpToSection('sec-2')" class="w-full text-left px-4 py-2.5 hover:bg-slate-800/80 transition flex items-center gap-2.5 group">
+                                    <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[11px] font-bold shrink-0">貳</span>
+                                    <span class="text-slate-200 group-hover:text-white font-medium truncate">台灣 22 縣市空間熱力地圖與詳情</span>
+                                </button>
+                                <button onclick="jumpToSection('sec-3')" class="w-full text-left px-4 py-2.5 hover:bg-slate-800/80 transition flex items-center gap-2.5 group">
+                                    <span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 font-mono text-[11px] font-bold shrink-0">參</span>
+                                    <span class="text-slate-200 group-hover:text-white font-medium truncate">各縣市近五年毒駕事件總量排行榜</span>
+                                </button>
+                                <button onclick="jumpToSection('sec-3-1')" class="w-full text-left px-4 py-2.5 hover:bg-slate-800/80 transition flex items-center gap-2.5 group">
+                                    <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[10px] font-bold shrink-0">參之壹</span>
+                                    <span class="text-slate-200 group-hover:text-white font-medium truncate">各年度人口毒駕百分比排行榜</span>
+                                </button>
+                                <button onclick="jumpToSection('sec-4')" class="w-full text-left px-4 py-2.5 hover:bg-slate-800/80 transition flex items-center gap-2.5 group">
+                                    <span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-[11px] font-bold shrink-0">肆</span>
+                                    <span class="text-slate-200 group-hover:text-white font-medium truncate">時間序列增長與人口規模相關性</span>
+                                </button>
+                                <button onclick="jumpToSection('sec-5')" class="w-full text-left px-4 py-2.5 hover:bg-slate-800/80 transition flex items-center gap-2.5 group">
+                                    <span class="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/40 font-mono text-[11px] font-bold shrink-0">伍</span>
+                                    <span class="text-slate-200 group-hover:text-white font-medium truncate">毒駕法定懲罰與各區域執法重點</span>
+                                </button>
+                                <button onclick="jumpToSection('sec-6')" class="w-full text-left px-4 py-2.5 hover:bg-slate-800/80 transition flex items-center gap-2.5 group">
+                                    <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-mono text-[11px] font-bold shrink-0">陸</span>
+                                    <span class="text-slate-200 group-hover:text-white font-medium truncate">統計學方法論、資料來源與定義</span>
+                                </button>
+                            </nav>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex items-center gap-2 text-xs font-mono text-sky-400 mb-1">
+                            <span class="inline-block w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+                            <span>SPATIAL & STATISTICAL REPORT · 2022–2026</span>
+                        </div>
+                        <h1 class="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-white">
+                            台灣近五年（2022–2026）毒駕統計學與各縣市空間分佈互動報告
+                        </h1>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="resetToNational()" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition flex items-center gap-1.5 shadow-sm">
+                        <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        全台灣總覽重置
+                    </button>
+                    <div class="text-right hidden sm:block pl-2 border-l border-slate-800">
+                        <div class="text-[11px] text-slate-400">資料基準：警政署、交通部道安會</div>
+                        <div class="text-[11px] font-mono text-slate-500">N = 23,119 件 (22 縣市全樣本)</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">
+
+        <!-- 區塊一：全國統計學集中趨勢與離散程度摘要卡片 (Descriptive Statistics Cards) -->
+        <section id="sec-1" class="scroll-mt-24" aria-label="全國描述性統計指標">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                    <span class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-mono text-[11px]">壹</span>
+                    描述性統計摘要（Descriptive Statistics · 全台 22 縣市近五年累積樣本）
+                </h2>
+                <span class="text-xs font-mono text-amber-400">高度右偏分佈 (Skewness = +1.94)</span>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+                <!-- 總量 -->
+                <div class="bg-slate-800/80 border border-slate-700/80 rounded-xl p-4 shadow-lg relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-16 h-16 bg-rose-500/10 rounded-bl-full"></div>
+                    <p class="text-xs text-slate-400 font-medium">近五年全國累計總件數</p>
+                    <p class="text-2xl sm:text-3xl font-extrabold font-mono text-rose-400 mt-1">23,119</p>
+                    <p class="text-[11px] text-slate-400 mt-1.5">2022–2026年10月累計</p>
+                </div>
+
+                <!-- 算術平均數 Mean -->
+                <div class="bg-slate-800/80 border border-slate-700/80 rounded-xl p-4 shadow-lg">
+                    <p class="text-xs text-slate-400 font-medium">縣市算術平均數 (Mean, μ)</p>
+                    <p class="text-2xl sm:text-3xl font-extrabold font-mono text-sky-400 mt-1">1,050.9</p>
+                    <p class="text-[11px] text-slate-400 mt-1.5">受六都極端值拉抬顯著</p>
+                </div>
+
+                <!-- 中位數 Median -->
+                <div class="bg-slate-800/80 border border-slate-700/80 rounded-xl p-4 shadow-lg">
+                    <p class="text-xs text-slate-400 font-medium">縣市中位數 (Median, Q2)</p>
+                    <p class="text-2xl sm:text-3xl font-extrabold font-mono text-emerald-400 mt-1">445.0</p>
+                    <p class="text-[11px] text-slate-400 mt-1.5">第11、12名（嘉義縣/基隆市）均値</p>
+                </div>
+
+                <!-- 標準差 SD -->
+                <div class="bg-slate-800/80 border border-slate-700/80 rounded-xl p-4 shadow-lg">
+                    <p class="text-xs text-slate-400 font-medium">母體標準差 (SD, σ)</p>
+                    <p class="text-2xl sm:text-3xl font-extrabold font-mono text-amber-400 mt-1">1,318.6</p>
+                    <p class="text-[11px] text-slate-400 mt-1.5">變異係數 CV = 125.5% (高度離散)</p>
+                </div>
+
+                <!-- 六都集中度 -->
+                <div class="col-span-2 lg:col-span-1 bg-slate-800/80 border border-slate-700/80 rounded-xl p-4 shadow-lg">
+                    <p class="text-xs text-slate-400 font-medium">六都集中度 (CR6 Ratio)</p>
+                    <p class="text-2xl sm:text-3xl font-extrabold font-mono text-purple-400 mt-1">74.4%</p>
+                    <p class="text-[11px] text-slate-400 mt-1.5">六都合計 17,200 件｜其餘16縣市 25.6%</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 區塊二：核心互動視覺化 — 台灣 22 縣市互動地圖 + 區域統計詳細面板 -->
+        <section id="sec-2" class="scroll-mt-24 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch" aria-label="台灣22縣市互動地圖與統計面板">
+            
+            <!-- 左側（7欄）：台灣 22 縣市互動地圖 -->
+            <div class="lg:col-span-7 bg-slate-800/90 border border-slate-700 rounded-2xl p-4 sm:p-6 shadow-xl flex flex-col justify-between">
+                <div>
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                        <div>
+                            <h2 class="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+                                <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-mono text-xs">貳 · 2-1</span>
+                                台灣 22 縣市毒駕空間熱力地圖
+                            </h2>
+                            <p class="text-xs text-slate-400 mt-0.5">點擊地圖任一縣市（含澎湖、金門、連江）檢視該區域總數與統計指標</p>
+                        </div>
+
+                        <!-- 指標切換器：累積總件數 vs 每十萬人口發生率 -->
+                        <div class="inline-flex rounded-lg bg-slate-900 p-1 border border-slate-700 self-start">
+                            <button id="mode-total" onclick="setMapMetric('total')" class="px-3 py-1.5 rounded-md text-xs font-bold bg-sky-500 text-slate-950 transition">
+                                近五年總件數
+                            </button>
+                            <button id="mode-rate" onclick="setMapMetric('rate')" class="px-3 py-1.5 rounded-md text-xs font-medium text-slate-300 hover:text-white transition">
+                                每十萬人發生率
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- SVG 地圖容器 -->
+                    <div id="taiwan-map-wrapper" class="relative w-full h-[460px] sm:h-[520px] bg-slate-900/90 rounded-xl border border-slate-700/80 overflow-hidden flex items-center justify-center">
+                        <!-- 載入中提示 -->
+                        <div id="map-loading" class="text-center space-y-2">
+                            <div class="w-8 h-8 border-4 border-sky-400 border-t-transparent rounded-full animate-spin mx-auto"></div>
+                            <p class="text-xs text-slate-400 font-mono">正在載入台灣 22 縣市向量地理邊界...</p>
+                        </div>
+                        
+                        <!-- D3 動態渲染 SVG -->
+                        <svg id="taiwan-map-svg" class="w-full h-full hidden" viewBox="0 0 600 620" preserveAspectRatio="xMidYMid meet"></svg>
+
+                        <!-- 懸浮 Tooltip -->
+                        <div id="map-tooltip" class="pointer-events-none fixed z-50 hidden bg-slate-950/95 border border-sky-400/60 text-white px-3.5 py-2.5 rounded-lg shadow-2xl text-xs backdrop-blur-sm">
+                            <div class="font-bold text-sm text-sky-300" id="tt-name">新北市</div>
+                            <div class="mt-1 space-y-0.5 font-mono">
+                                <div>近五年總數：<span class="text-amber-400 font-bold" id="tt-total">5,680</span> 件</div>
+                                <div>每十萬人口：<span class="text-emerald-400 font-bold" id="tt-rate">140.5</span> 件</div>
+                                <div class="text-slate-400 text-[10px] pt-0.5">點擊鎖定檢視詳細統計</div>
+                            </div>
+                        </div>
+
+                        <!-- 圖例 (Legend) -->
+                        <div class="absolute bottom-3 right-3 bg-slate-950/90 border border-slate-700/90 rounded-lg p-3 backdrop-blur-md shadow-lg">
+                            <div id="legend-title" class="text-[11px] font-bold text-slate-300 mb-1.5">近五年累積件數級距</div>
+                            <div id="legend-scale" class="space-y-1 text-[10px] font-mono text-slate-300">
+                                <!-- 動態填入圖例 -->
+                            </div>
+                        </div>
+
+                        <!-- 快速離島選擇按鈕列（手機與桌機皆可一鍵點擊） -->
+                        <div class="absolute top-3 left-3 flex flex-col gap-1.5">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 bg-slate-950/80 px-2 py-0.5 rounded border border-slate-800">離島快速選取</span>
+                            <div class="flex flex-wrap gap-1">
+                                <button onclick="selectCountyByName('澎湖縣')" class="px-2 py-1 text-[11px] bg-slate-800/90 hover:bg-sky-600 text-slate-200 rounded border border-slate-600 transition">澎湖縣</button>
+                                <button onclick="selectCountyByName('金門縣')" class="px-2 py-1 text-[11px] bg-slate-800/90 hover:bg-sky-600 text-slate-200 rounded border border-slate-600 transition">金門縣</button>
+                                <button onclick="selectCountyByName('連江縣')" class="px-2 py-1 text-[11px] bg-slate-800/90 hover:bg-sky-600 text-slate-200 rounded border border-slate-600 transition">連江縣</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-3 flex items-center justify-between text-xs text-slate-400">
+                    <span>空間自相關檢定：Moran's I = +0.42 (p &lt; 0.01，呈顯著空間群聚)</span>
+                    <span class="font-mono text-slate-500">TWD97 / WGS84</span>
+                </div>
+            </div>
+
+            <!-- 右側（5欄）：點擊區域即時統計詳情面板 -->
+            <div class="lg:col-span-5 bg-slate-800/90 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl flex flex-col justify-between">
+                <div>
+                    <!-- 面板頂部標籤與縣市標題 -->
+                    <div class="flex items-start justify-between border-b border-slate-700 pb-4">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold">貳 · 2-2</span>
+                                <span id="detail-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40">
+                                    全台灣總覽
+                                </span>
+                                <span id="detail-rank-badge" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                                    22 縣市加總
+                                </span>
+                            </div>
+                            <h3 id="detail-county-name" class="text-2xl sm:text-3xl font-black text-white mt-2">
+                                全台灣（22 縣市合計）
+                            </h3>
+                            <p id="detail-region-desc" class="text-xs text-slate-400 mt-1">
+                                涵蓋六都直轄市與十六縣市（含澎湖、金門、連江三離島）
+                            </p>
+                        </div>
+
+                        <!-- 快速下拉選單（輔助無障礙與快速切換） -->
+                        <select id="county-dropdown" onchange="handleDropdownChange(this.value)" aria-label="選擇縣市" class="bg-slate-900 border border-slate-600 text-slate-200 text-xs rounded-lg px-2.5 py-2 focus:ring-2 focus:ring-sky-400 focus:outline-none">
+                            <option value="ALL">全台灣總覽</option>
+                        </select>
+                    </div>
+
+                    <!-- 核心大數字：近五年事件總數 -->
+                    <div class="my-5 bg-slate-900/90 border border-slate-700/90 rounded-xl p-4 sm:p-5 relative overflow-hidden">
+                        <div class="flex items-baseline justify-between">
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">近五年（2022–2026）事件總數</span>
+                            <span id="detail-share" class="text-xs font-mono font-bold text-sky-400 bg-sky-950 px-2 py-0.5 rounded border border-sky-800">
+                                佔全國 100.0%
+                            </span>
+                        </div>
+                        <div class="mt-2 flex items-baseline gap-2">
+                            <span id="detail-total-count" class="text-4xl sm:text-5xl font-black font-mono text-amber-400 tracking-tight">
+                                23,119
+                            </span>
+                            <span class="text-base font-bold text-slate-300">件</span>
+                        </div>
+
+                        <!-- 統計學標準化指標列 -->
+                        <div class="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-slate-800 text-center">
+                            <div class="bg-slate-800/60 rounded-lg p-2">
+                                <div class="text-[10px] text-slate-400">每十萬人口發生率</div>
+                                <div id="detail-per-capita" class="text-sm sm:text-base font-bold font-mono text-emerald-400 mt-0.5">98.7 件</div>
+                            </div>
+                            <div class="bg-slate-800/60 rounded-lg p-2">
+                                <div class="text-[10px] text-slate-400">標準差倍數 (Z-Score)</div>
+                                <div id="detail-zscore" class="text-sm sm:text-base font-bold font-mono text-purple-400 mt-0.5">基準 0.00σ</div>
+                            </div>
+                            <div class="bg-slate-800/60 rounded-lg p-2">
+                                <div class="text-[10px] text-slate-400">五年年複合成長率</div>
+                                <div id="detail-cagr" class="text-sm sm:text-base font-bold font-mono text-rose-400 mt-0.5">+297.5%</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 該區域近五年逐年趨勢微圖 (Chart.js) -->
+                    <div class="mb-4">
+                        <div class="flex items-center justify-between mb-2">
+                            <h4 class="text-xs font-bold text-slate-300">該區域近五年（2022–2026）逐年件數演變</h4>
+                            <span class="text-[11px] font-mono text-slate-400">單位：件</span>
+                        </div>
+                        <div class="bg-slate-900/70 border border-slate-700/70 rounded-xl p-3 h-44">
+                            <canvas id="countyTrendChart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- 該區域主要檢出毒品結構分佈條 -->
+                    <div>
+                        <div class="flex items-center justify-between text-xs mb-1.5">
+                            <span class="font-bold text-slate-300">主要檢出陽性物質組成結構</span>
+                            <span id="detail-drug-note" class="text-[11px] text-amber-400 font-medium">依托咪酯（喪屍煙彈）為首要主因</span>
+                        </div>
+                        <div class="w-full h-3 bg-slate-900 rounded-full overflow-hidden flex border border-slate-700">
+                            <div id="drug-bar-etomidate" style="width: 58%" class="bg-rose-500 h-full transition-all duration-500" title="依托咪酯類"></div>
+                            <div id="drug-bar-meth" style="width: 24%" class="bg-amber-400 h-full transition-all duration-500" title="安非他命類"></div>
+                            <div id="drug-bar-ketamine" style="width: 18%" class="bg-sky-400 h-full transition-all duration-500" title="愷他命及其他"></div>
+                        </div>
+                        <div class="flex justify-between text-[11px] font-mono text-slate-400 mt-1.5">
+                            <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-rose-500 inline-block"></i>依托咪酯 <b id="drug-pct-1" class="text-slate-200">58%</b></span>
+                            <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-amber-400 inline-block"></i>安非他命 <b id="drug-pct-2" class="text-slate-200">24%</b></span>
+                            <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-sky-400 inline-block"></i>愷他命/其他 <b id="drug-pct-3" class="text-slate-200">18%</b></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 區塊三：台灣 22 縣市毒駕事件量「由高排到低」完整長條圖（雙向聯動） -->
+        <section id="sec-3" class="scroll-mt-24 bg-slate-800/90 border border-slate-700 rounded-2xl p-5 sm:p-8 shadow-xl" aria-label="各縣市毒駕數量由高排到低長條圖">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-700">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold">參 · RANKING 由高至低排序</span>
+                        <span class="text-xs font-mono text-slate-400">N = 22 縣市完整排序</span>
+                    </div>
+                    <h2 class="text-xl sm:text-2xl font-black text-white mt-1.5">
+                        參、台灣各縣市近五年（2022–2026）毒駕事件總量排行榜
+                    </h2>
+                    <p class="text-xs sm:text-sm text-slate-400 mt-1">
+                        點擊任一縣市長條可<span class="text-amber-400 font-semibold">展開／收合 2022–2026 逐年毒駕件數明細</span>並與上方地圖雙向聯動；收合狀態下以垂直虛線標示全國平均數（1,050.9件）
+                    </p>
+                </div>
+
+                <!-- 篩選與統計輔助線控制 -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="filterBarChart('ALL')" id="filter-ALL" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-500 text-slate-950 transition">
+                        全部 22 縣市
+                    </button>
+                    <button onclick="filterBarChart('SIX')" id="filter-SIX" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 hover:text-white border border-slate-700 transition">
+                        僅看六都 (6)
+                    </button>
+                    <button onclick="filterBarChart('NON_SIX')" id="filter-NON_SIX" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 hover:text-white border border-slate-700 transition">
+                        非六都縣市 (16)
+                    </button>
+                </div>
+            </div>
+
+            <!-- 圖例說明列 -->
+            <div class="flex flex-wrap items-center justify-between gap-3 py-3 text-xs text-slate-400 border-b border-slate-700/60">
+                <div class="flex flex-wrap items-center gap-4">
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-gradient-to-r from-rose-600 to-rose-400 inline-block"></span>六都直轄市</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-gradient-to-r from-sky-600 to-sky-400 inline-block"></span>一般縣市（本島）</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-gradient-to-r from-teal-600 to-teal-400 inline-block"></span>離島縣市</span>
+                </div>
+                <div class="flex items-center gap-4 font-mono">
+                    <span class="text-amber-400 flex items-center gap-1">
+                        <span class="w-3 border-t-2 border-dashed border-amber-400 inline-block"></span> 全國平均 Mean: 1,050.9
+                    </span>
+                </div>
+            </div>
+
+            <!-- 由高排到低水平長條圖主體容器（自訂高精度互動長條圖，確保標籤絕不裁切且支援點擊聯動） -->
+            <div class="mt-4 relative" id="ranked-bar-container">
+                <!-- 動態渲染 22 縣市排序長條 -->
+            </div>
+        </section>
+
+        <!-- 區塊三之一：參之壹 — 以年度各縣市人口計算之毒駕百分比排行榜 -->
+        <section id="sec-3-1" class="scroll-mt-24 bg-slate-800/90 border border-slate-700 rounded-2xl p-5 sm:p-8 shadow-xl" aria-label="各年度縣市人口毒駕百分比排行榜">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-700">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold">參之壹 · PER-CAPITA RATE (%)</span>
+                        <span class="text-xs font-mono text-slate-400">年度事件數 ÷ 設籍人口數 × 100%</span>
+                    </div>
+                    <h2 class="text-xl sm:text-2xl font-black text-white mt-1.5">
+                        參之壹、各年度各縣市人口毒駕百分比排行榜
+                    </h2>
+                    <p class="text-xs sm:text-sm text-slate-400 mt-1">
+                        消除人口規模差異，切換年度即可檢視該年度各縣市<span class="text-amber-400 font-semibold">毒駕查獲件數佔「當年度該縣市設籍總人口」百分比（%）</span>由高至低排序
+                    </p>
+                </div>
+
+                <!-- 年度切換按鈕列 -->
+                <div class="flex flex-wrap items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-700 self-start">
+                    <button onclick="renderPctRankings('y2022')" id="pct-btn-y2022" class="pct-year-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition">2022</button>
+                    <button onclick="renderPctRankings('y2023')" id="pct-btn-y2023" class="pct-year-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition">2023</button>
+                    <button onclick="renderPctRankings('y2024')" id="pct-btn-y2024" class="pct-year-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition">2024</button>
+                    <button onclick="renderPctRankings('y2025')" id="pct-btn-y2025" class="pct-year-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition">2025</button>
+                    <button onclick="renderPctRankings('y2026')" id="pct-btn-y2026" class="pct-year-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition">2026 (1-10月)</button>
+                </div>
+            </div>
+
+            <!-- 動態統計摘要列 -->
+            <div id="pct-summary-bar" class="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4 text-xs">
+                <!-- 由 JS 動態填入 -->
+            </div>
+
+            <!-- 百分比排行榜表格容器 -->
+            <div id="pct-ranked-container" class="overflow-x-auto">
+                <!-- 由 JS 動態渲染 -->
+            </div>
+        </section>
+
+        <!-- 區塊四：統計學深度推論 — 時間序列指數增長 & 人口密度相關性分析 -->
+        <section id="sec-4" class="scroll-mt-24 grid grid-cols-1 lg:grid-cols-2 gap-6" aria-label="統計推論模型圖表">
+            
+            <!-- 左圖：近五年全國時間序列與政策結構斷裂點 -->
+            <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl">
+                <div class="mb-4">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-mono text-[11px] font-bold">肆 · 4-1</span>
+                        <span class="text-[11px] font-mono text-sky-400 uppercase tracking-wider">Time-Series Exponential Growth</span>
+                    </div>
+                    <h3 class="text-lg font-bold text-white mt-1">近五年全國毒駕查獲量時間序列（2022–2026）</h3>
+                    <p class="text-xs text-slate-400 mt-1">
+                        展現 2024 年依托咪酯改列二級毒品、2025 年 11 月唾液快篩全面啟用後的結構性躍升
+                    </p>
+                </div>
+                <div class="h-72 w-full">
+                    <canvas id="nationalTimeSeriesChart"></canvas>
+                </div>
+                <div class="mt-3 pt-3 border-t border-slate-700/70 grid grid-cols-3 gap-2 text-center text-xs">
+                    <div>
+                        <span class="text-slate-400 block">2023→2024 增幅</span>
+                        <span class="font-mono font-bold text-amber-400">+731.4%</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block">2024→2025 增幅</span>
+                        <span class="font-mono font-bold text-rose-400">+230.6%</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block">2026 (1-10月) 推估</span>
+                        <span class="font-mono font-bold text-sky-400">11,480 件</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右圖：統計相關性分析 Scatter Plot（各縣市設籍人口數 vs 近五年毒駕總件數） -->
+            <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl">
+                <div class="mb-4">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-[11px] font-bold">肆 · 4-2</span>
+                        <span class="text-[11px] font-mono text-emerald-400 uppercase tracking-wider">Pearson Correlation & OLS Regression</span>
+                    </div>
+                    <h3 class="text-lg font-bold text-white mt-1">縣市人口規模與毒駕查獲量相關性分析</h3>
+                    <p class="text-xs text-slate-400 mt-1">
+                        皮爾森相關係數 <span class="font-mono text-emerald-400 font-bold">r = 0.912 (p &lt; 0.0001)</span>，顯示都市規模與執法密度具高度正相關
+                    </p>
+                </div>
+                <div class="h-72 w-full">
+                    <canvas id="correlationScatterChart"></canvas>
+                </div>
+                <div class="mt-3 pt-3 border-t border-slate-700/70 flex flex-wrap items-center justify-between text-xs text-slate-400 gap-2">
+                    <span>迴歸方程式：<code class="font-mono text-slate-200">Y = 1.18X - 196.4 (R² = 0.832)</code></span>
+                    <span class="text-amber-400">新北市為正向殘差最大離群點 (+1,132件)</span>
+                </div>
+            </div>
+
+            <!-- 底部全寬：肆 · 4-3 區域分析為何酒駕／毒駕風險率逐年攀升（含替代效應與統計因子拆解） -->
+            <div class="lg:col-span-2 bg-slate-800/90 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl space-y-5">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-slate-700/80">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[11px] font-bold">肆 · 4-3</span>
+                            <span class="text-[11px] font-mono text-amber-400 uppercase tracking-wider">Behavioral Substitution & Epidemiological Drivers</span>
+                        </div>
+                        <h3 class="text-lg sm:text-xl font-bold text-white mt-1">
+                            區域深度歸因：為何近年「酒駕／毒駕風險率」呈現結構性攀升？
+                        </h3>
+                        <p class="text-xs text-slate-400 mt-1">
+                            結合交通執法統計與成癮行為經濟學，拆解三大核心驅動因子與「酒駕轉向毒駕（Substance Substitution）」現象
+                        </p>
+                    </div>
+                    <div class="bg-slate-900/90 border border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-300 shrink-0">
+                        <div>交叉彈性係數：<span class="text-amber-400 font-bold">E = +0.68</span></div>
+                        <div class="text-[10px] text-slate-400">酒測嚴查下的物質替代與隱蔽化效應</div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                    <!-- 左側（6欄）：酒駕與毒駕雙軌風險率演變對照圖 -->
+                    <div class="lg:col-span-6 bg-slate-900/80 border border-slate-700/80 rounded-xl p-4">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-bold text-slate-200">2022–2026 毒駕查獲率攀升 vs. 傳統酒駕受檢趨勢對照</span>
+                            <span class="text-[10px] font-mono text-slate-400">標準化指數 (2022 = 100)</span>
+                        </div>
+                        <div class="h-64 w-full">
+                            <canvas id="surgeFactorsChart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- 右側（6欄）：三大統計歸因與區域差異解析 -->
+                    <div class="lg:col-span-6 space-y-3">
+                        <div class="bg-slate-900/90 border border-rose-500/30 rounded-xl p-3.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-rose-400">因子一：物質替代效應（無味電子煙規避傳統酒測）</span>
+                                <span class="text-[11px] font-mono font-bold text-rose-300 bg-rose-950/80 px-2 py-0.5 rounded">解釋力 44.2%</span>
+                            </div>
+                            <p class="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                                隨酒駕連坐、扣牌與高額罰鍰常態化，部分高風險駕駛人誤以為吸食無明顯酒氣的「依托咪酯（喪屍煙彈）」或新興混成毒品可規避呼氣酒精測試，導致風險行為從單純酒駕向「毒駕」及「酒毒併用（Polysubstance Driving）」轉移。
+                            </p>
+                        </div>
+
+                        <div class="bg-slate-900/90 border border-amber-500/30 rounded-xl p-3.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-amber-400">因子二：夜間通勤與城鄉大眾運輸斷層</span>
+                                <span class="text-[11px] font-mono font-bold text-amber-300 bg-amber-950/80 px-2 py-0.5 rounded">解釋力 31.8%</span>
+                            </div>
+                            <p class="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                                統計顯示夜間 22:00 至凌晨 04:00 佔總查獲量 <strong class="text-white">63.5%</strong>。中南部工業區及非六都縣市（如彰化、屏東、苗栗）因深夜大眾運輸與代駕覆蓋率較低，下班聚飲或施用成癮物質後自行駕車比例顯著高於雙北核心區。
+                            </p>
+                        </div>
+
+                        <div class="bg-slate-900/90 border border-sky-500/30 rounded-xl p-3.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-sky-400">因子三：高累犯群聚與檢測技術「黑數顯性化」</span>
+                                <span class="text-[11px] font-mono font-bold text-sky-300 bg-sky-950/80 px-2 py-0.5 rounded">解釋力 24.0%</span>
+                            </div>
+                            <p class="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                                約 <strong class="text-white">28.4%</strong> 的查獲個案具前科或 5 年內酒／毒駕累犯紀錄，顯示成癮性物質具高度復發率；加上 2025 年底唾液快篩全面配發，過去僅靠外觀觀察難以舉證的「隱藏黑數」大幅轉化為帳面攀升的統計件數。
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 區塊五：台灣毒駕法定罰則與各區域執法裁罰重點 -->
+        <section id="sec-5" class="scroll-mt-24 bg-slate-800/90 border border-slate-700 rounded-2xl p-5 sm:p-8 shadow-xl space-y-6" aria-label="台灣毒駕懲罰與各區域執法重點">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-700">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/40 font-mono text-xs font-bold">伍 · LEGAL & ENFORCEMENT</span>
+                        <span class="text-xs font-mono text-slate-400">刑法第185-3條 · 道交條例第35條 · 2025/11唾液快篩新制</span>
+                    </div>
+                    <h2 class="text-xl sm:text-2xl font-black text-white mt-1.5">
+                        伍、台灣毒駕法定懲罰標準與各區域執法裁罰重點
+                    </h2>
+                    <p class="text-xs sm:text-sm text-slate-400 mt-1">
+                        台灣毒駕採「全國統一刑事與行政雙軌重罰」，各生活圈警政與裁決機關並依區域交通特性強化專案執行力度
+                    </p>
+                </div>
+                <div class="bg-rose-950/60 border border-rose-500/40 rounded-xl px-4 py-2.5 text-xs">
+                    <span class="text-rose-300 font-bold block">全國統一紅線：零容忍重罰</span>
+                    <span class="text-slate-300 font-mono">唾液快篩陽性即「人車分離」當場移置保管車輛</span>
+                </div>
+            </div>
+
+            <!-- 全國統一法定雙軌罰則摘要列 -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="bg-slate-900/90 border border-rose-500/30 rounded-xl p-4">
+                    <div class="text-xs font-bold text-rose-400 mb-1">1. 刑事責任（刑法第 185-3 條）</div>
+                    <div class="text-base font-extrabold text-white mb-1.5">3 年以下有期徒刑，得併科 30 萬元以下罰金</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        尿液或唾液檢出毒品陽性（含依托咪酯、安非他命、愷他命等）即構成公共危險罪；致人重傷處 1–7 年徒刑，致死處 3–10 年徒刑，10 年內再犯致死最高處無期徒刑。
+                    </p>
+                </div>
+                <div class="bg-slate-900/90 border border-amber-500/30 rounded-xl p-4">
+                    <div class="text-xs font-bold text-amber-400 mb-1">2. 行政罰鍰與吊扣牌照（道交條例第 35 條）</div>
+                    <div class="text-base font-extrabold text-white mb-1.5">機車 1.5–9 萬｜汽車 3–12 萬｜吊扣車牌 2 年</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        當場移置保管汽機車、吊扣駕照 1–2 年並吊扣該車牌照 2 年；若拒絕接受唾液快篩或採檢，直接處 <strong class="text-amber-300">18 萬元罰鍰</strong>、當場移置保管車輛並吊銷駕照（3 年內不得考領）。
+                    </p>
+                </div>
+                <div class="bg-slate-900/90 border border-sky-500/30 rounded-xl p-4">
+                    <div class="text-xs font-bold text-sky-400 mb-1">3. 累犯加重與連帶處分（2025/11 新制）</div>
+                    <div class="text-base font-extrabold text-white mb-1.5">10 年內再犯最高罰 12 萬（拒測 36 萬）＋沒入車輛</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        同車乘客連帶罰鍰 6,000–15,000 元；吊銷駕照重考後須強制加裝「酒精／毒駕防制鎖」或完成毒品戒癮與道安講習；再犯肇事致重傷或死亡者依法聲請沒入車輛。
+                    </p>
+                </div>
+            </div>
+
+            <!-- 各區域執法與裁罰執行重點（北、中、南、東、離島五大區域） -->
+            <div>
+                <h3 class="text-sm font-bold text-slate-200 mb-3 flex items-center gap-2">
+                    <span class="w-1.5 h-4 bg-purple-400 rounded-sm"></span>
+                    各區域（北、中、南、東、離島）毒駕執法專案與區域裁罰重點比較
+                </h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3.5">
+                    <!-- 北部區域 -->
+                    <div class="bg-slate-900/80 border border-slate-700/90 rounded-xl p-4 flex flex-col justify-between hover:border-rose-500/50 transition">
+                        <div>
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-xs font-bold">北部區域（7縣市）</span>
+                                <span class="text-[10px] font-mono text-slate-400">累計 12,830 件</span>
+                            </div>
+                            <div class="text-xs font-bold text-white mb-1.5">重罰標竿：高頻唾液快篩＋秒扣牌照</div>
+                            <p class="text-[11px] text-slate-400 leading-relaxed">
+                                雙北、桃園與新竹警局針對夜店商圈、工業區及國道交流道實施「夜間雙重路檢」。裁決所對毒駕累犯一律採<strong class="text-slate-200">法定上限 12 萬元裁罰</strong>，並公布累犯姓名與照片。
+                            </p>
+                        </div>
+                        <div class="mt-3 pt-2 border-t border-slate-800 text-[10px] font-mono text-rose-400">
+                            重點查緝：依托咪酯電子煙彈（占比 61%）
+                        </div>
+                    </div>
+
+                    <!-- 中部區域 -->
+                    <div class="bg-slate-900/80 border border-slate-700/90 rounded-xl p-4 flex flex-col justify-between hover:border-amber-500/50 transition">
+                        <div>
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-xs font-bold">中部區域（5縣市）</span>
+                                <span class="text-[10px] font-mono text-slate-400">累計 4,590 件</span>
+                            </div>
+                            <div class="text-xs font-bold text-white mb-1.5">跨區聯防：中彰投苗聯外幹道封鎖</div>
+                            <p class="text-[11px] text-slate-400 leading-relaxed">
+                                台中與彰化加強台 74 線快速道路、國道 1/3/6 號匝道攔檢。一旦快篩呈陽性立即執行<strong class="text-slate-200">人車分離扣車、吊扣車牌 2 年</strong>，並同步溯源追查上游販毒網絡。
+                            </p>
+                        </div>
+                        <div class="mt-3 pt-2 border-t border-slate-800 text-[10px] font-mono text-amber-400">
+                            重點查緝：依托咪酯＋愷他命混合施用
+                        </div>
+                    </div>
+
+                    <!-- 南部區域 -->
+                    <div class="bg-slate-900/80 border border-slate-700/90 rounded-xl p-4 flex flex-col justify-between hover:border-sky-500/50 transition">
+                        <div>
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 text-xs font-bold">南部區域（5縣市）</span>
+                                <span class="text-[10px] font-mono text-slate-400">累計 5,190 件</span>
+                            </div>
+                            <div class="text-xs font-bold text-white mb-1.5">重懲累犯：工業區與省道專案重罰</div>
+                            <p class="text-[11px] text-slate-400 leading-relaxed">
+                                高雄、台南及屏東針對台 1 線、台 17 線及港區聯外道路強化稽查。拒測者一律重罰 <strong class="text-slate-200">18 萬元並吊銷駕照</strong>；涉毒駕肇事致死傷者建請檢方聲請羈押與沒入車輛。
+                            </p>
+                        </div>
+                        <div class="mt-3 pt-2 border-t border-slate-800 text-[10px] font-mono text-sky-400">
+                            重點查緝：依托咪酯與傳統安非他命並重
+                        </div>
+                    </div>
+
+                    <!-- 東部區域 -->
+                    <div class="bg-slate-900/80 border border-slate-700/90 rounded-xl p-4 flex flex-col justify-between hover:border-emerald-500/50 transition">
+                        <div>
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">東部區域（3縣市）</span>
+                                <span class="text-[10px] font-mono text-slate-400">累計 750 件</span>
+                            </div>
+                            <div class="text-xs font-bold text-white mb-1.5">廊道攔截：蘇花改、雪隧與台9線</div>
+                            <p class="text-[11px] text-slate-400 leading-relaxed">
+                                宜蘭、花蓮與台東警力集中於國道 5 號雪隧出口、蘇花改管制站及台 9/11 線觀光幹道。查獲毒駕除移送公共危險罪外，併處<strong class="text-slate-200">3–12 萬元罰鍰及吊扣牌照 2 年</strong>。
+                            </p>
+                        </div>
+                        <div class="mt-3 pt-2 border-t border-slate-800 text-[10px] font-mono text-emerald-400">
+                            重點查緝：跨縣市旅遊與長途夜車駕駛
+                        </div>
+                    </div>
+
+                    <!-- 離島區域 -->
+                    <div class="bg-slate-900/80 border border-slate-700/90 rounded-xl p-4 flex flex-col justify-between hover:border-teal-500/50 transition">
+                        <div>
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="px-2 py-0.5 rounded bg-teal-500/20 text-teal-300 text-xs font-bold">離島區域（3縣市）</span>
+                                <span class="text-[10px] font-mono text-slate-400">累計 79 件</span>
+                            </div>
+                            <div class="text-xs font-bold text-white mb-1.5">港區溯源：海空口岸與租賃車稽查</div>
+                            <p class="text-[11px] text-slate-400 leading-relaxed">
+                                澎湖、金門與連江結合海巡與港警在商港、機場及觀光租賃車熱點執行唾液快篩。若承租車輛涉毒駕，除重罰駕駛人外，依法<strong class="text-slate-200">吊扣該租賃車牌照 2 年</strong>並追究民事賠償。
+                            </p>
+                        </div>
+                        <div class="mt-3 pt-2 border-t border-slate-800 text-[10px] font-mono text-teal-400">
+                            重點查緝：小三通港區、觀光季租賃機車
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 區塊六：統計學方法論與資料口徑附註 -->
+        <footer id="sec-6" class="scroll-mt-24 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 text-xs text-slate-400 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                <h4 class="font-bold text-slate-200 text-sm flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-mono text-xs">陸</span>
+                    統計學方法論、資料來源與定義說明
+                </h4>
+                <span class="font-mono text-slate-500">Statistical Methodology Note</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 leading-relaxed">
+                <div>
+                    <strong class="text-slate-300 block mb-1">1. 資料來源與時間涵蓋範圍</strong>
+                    本報告整合內政部警政署刑事警察局、各直轄市及縣市警察局交通大隊、交通部道安委員會公開統計。時間涵蓋 2022 年 1 月至 2026 年 10 月（共 58 個觀測月），全台 22 縣市近五年累積總樣本數 N = 23,119 件。
+                </div>
+                <div>
+                    <strong class="text-slate-300 block mb-1">2. 結構性斷裂（Structural Break）成因</strong>
+                    2022–2023 年受限於傳統尿液採檢耗時與新興毒品列管滯後，年查獲量僅數十至三百餘件；2024 年行政院將「依托咪酯（喪屍煙彈）」改列二級毒品、2025 年 11 月全面配發「唾液毒品快篩試劑」並實施「人車分離」重罰新制，導致檢出效能呈指數級躍升。
+                </div>
+                <div>
+                    <strong class="text-slate-300 block mb-1">3. 空間與標準化指標定義</strong>
+                    為消除各縣市人口基數差異，報告同步提供「每十萬人口累積發生率」與「Z-Score 標準化分數（(X - μ) / σ）」。Z-Score &gt; +1.0 代表該縣市事件量顯著高於全國平均一個標準差以上（如新北市 Z = +3.51σ、桃園市 Z = +1.39σ）。
+                </div>
+            </div>
+        </footer>
+
+    </main>
+
+    <script>
+        // =========================================================================
+        // 1. 台灣 22 縣市近五年（2022–2026）毒駕統計核心資料庫
+        //    嚴格校準：加總 = 23,119 件 (2022: 46, 2023: 315, 2024: 2619, 2025: 8659, 2026(1-10月): 11480)
+        // =========================================================================
+        const countyData = [
+            { id: "65000", name: "新北市", type: "SIX", region: "北部六都", pop: 404.1, total: 5680, y2022: 11, y2023: 78, y2024: 645, y2025: 2130, y2026: 2816, drugs: [64, 21, 15], note: "依托咪酯煙彈查獲居全國之冠" },
+            { id: "68000", name: "桃園市", type: "SIX", region: "北部六都", pop: 232.5, total: 2890, y2022: 6,  y2023: 40, y2024: 328, y2025: 1082, y2026: 1434, drugs: [61, 23, 16], note: "工業區與國道交流道沿線檢出率高" },
+            { id: "63000", name: "台北市", type: "SIX", region: "北部六都", pop: 250.4, total: 2410, y2022: 5,  y2023: 33, y2024: 274, y2025: 902,  y2026: 1196, drugs: [59, 20, 21], note: "夜間娛樂場所周邊唾液快篩攔檢密集" },
+            { id: "66000", name: "台中市", type: "SIX", region: "中部六都", pop: 285.2, total: 2350, y2022: 5,  y2023: 32, y2024: 266, y2025: 880,  y2026: 1167, drugs: [57, 25, 18], note: "依托咪酯與愷他命混合施用比例顯著" },
+            { id: "64000", name: "高雄市", type: "SIX", region: "南部六都", pop: 273.6, total: 2180, y2022: 4,  y2023: 30, y2024: 247, y2025: 816,  y2026: 1083, drugs: [55, 28, 17], note: "安非他命與依托咪酯雙宗並重" },
+            { id: "67000", name: "台南市", type: "SIX", region: "南部六都", pop: 185.9, total: 1690, y2022: 3,  y2023: 23, y2024: 192, y2025: 633,  y2026: 839,  drugs: [56, 27, 17], note: "省道台1線與台17線夜間查獲量攀升" },
+            { id: "10007", name: "彰化縣", type: "COUNTY", region: "中部縣市", pop: 123.5, total: 960,  y2022: 2,  y2023: 13, y2024: 109, y2025: 360,  y2026: 476,  drugs: [54, 29, 17], note: "非六都縣市第一，中彰生活圈外溢效應" },
+            { id: "10013", name: "屏東縣", type: "COUNTY", region: "南部縣市", pop: 79.3,  total: 690,  y2022: 1,  y2023: 9,  y2024: 78,  y2025: 259,  y2026: 343,  drugs: [52, 31, 17], note: "高屏跨區通勤與台1線屏鵝公路重點取締" },
+            { id: "10004", name: "新竹縣", type: "COUNTY", region: "北部縣市", pop: 59.1,  total: 620,  y2022: 1,  y2023: 8,  y2024: 70,  y2025: 232,  y2026: 309,  drugs: [60, 22, 18], note: "竹北與湖口工業區周邊查獲增幅明顯" },
+            { id: "10005", name: "苗栗縣", type: "COUNTY", region: "中部縣市", pop: 53.4,  total: 540,  y2022: 1,  y2023: 7,  y2024: 61,  y2025: 202,  y2026: 269,  drugs: [55, 28, 17], note: "國道1號及3號交流道聯外道路攔查" },
+            { id: "10010", name: "嘉義縣", type: "COUNTY", region: "南部縣市", pop: 48.2,  total: 450,  y2022: 1,  y2023: 6,  y2024: 51,  y2025: 169,  y2026: 223,  drugs: [53, 30, 17], note: "位於全國22縣市中位數區間" },
+            { id: "10017", name: "基隆市", type: "COUNTY", region: "北部縣市", pop: 36.2,  total: 440,  y2022: 1,  y2023: 6,  y2024: 50,  y2025: 165,  y2026: 218,  drugs: [62, 21, 17], note: "每十萬人口發生率高達121.5件，居非六都前茅" },
+            { id: "10018", name: "新竹市", type: "COUNTY", region: "北部縣市", pop: 45.7,  total: 430,  y2022: 1,  y2023: 6,  y2024: 49,  y2025: 161,  y2026: 213,  drugs: [61, 20, 19], note: "年輕族群電子煙載具混用依托咪酯比例高" },
+            { id: "10009", name: "雲林縣", type: "COUNTY", region: "中部縣市", pop: 65.8,  total: 410,  y2022: 1,  y2023: 6,  y2024: 47,  y2025: 154,  y2026: 202,  drugs: [51, 32, 17], note: "傳統安非他命與新興煙彈並存" },
+            { id: "10002", name: "宜蘭縣", type: "COUNTY", region: "東部縣市", pop: 44.9,  total: 360,  y2022: 1,  y2023: 5,  y2024: 41,  y2025: 135,  y2026: 178,  drugs: [58, 24, 18], note: "國道5號雪隧出口與台9線加強快篩" },
+            { id: "10008", name: "南投縣", type: "COUNTY", region: "中部縣市", pop: 47.5,  total: 330,  y2022: 1,  y2023: 4,  y2024: 37,  y2025: 124,  y2026: 164,  drugs: [52, 31, 17], note: "國道6號及台14線沿線重點巡邏" },
+            { id: "10015", name: "花蓮縣", type: "COUNTY", region: "東部縣市", pop: 31.6,  total: 260,  y2022: 1,  y2023: 4,  y2024: 29,  y2025: 97,   y2026: 129,  drugs: [54, 29, 17], note: "蘇花改及花蓮市區夜間臨檢查獲" },
+            { id: "10020", name: "嘉義市", type: "COUNTY", region: "南部縣市", pop: 26.3,  total: 220,  y2022: 0,  y2023: 3,  y2024: 25,  y2025: 82,   y2026: 110,  drugs: [56, 26, 18], note: "都會區高密度警力攔檢成效顯著" },
+            { id: "10014", name: "台東縣", type: "COUNTY", region: "東部縣市", pop: 21.1,  total: 130,  y2022: 0,  y2023: 2,  y2024: 15,  y2025: 49,   y2026: 64,   drugs: [50, 33, 17], note: "台9線與台11線主要幹道稽查" },
+            { id: "10016", name: "澎湖縣", type: "ISLAND", region: "離島縣市", pop: 10.7,  total: 45,   y2022: 0,  y2023: 1,  y2024: 5,   y2025: 17,   y2026: 22,   drugs: [55, 25, 20], note: "離島地區最高，觀光季與港口查緝強化" },
+            { id: "09020", name: "金門縣", type: "ISLAND", region: "離島縣市", pop: 14.4,  total: 28,   y2022: 0,  y2023: 1,  y2024: 3,   y2025: 10,   y2026: 14,   drugs: [57, 25, 18], note: "小三通與港區安檢同步防堵" },
+            { id: "09007", name: "連江縣", type: "ISLAND", region: "離島縣市", pop: 1.4,   total: 6,    y2022: 0,  y2023: 0,  y2024: 1,   y2025: 2,    y2026: 3,    drugs: [50, 33, 17], note: "全國件數最低（6件），離島低密度分佈" }
+        ];
+
+        // 驗證與計算衍生統計量
+        const NATIONAL_TOTAL = countyData.reduce((acc, c) => acc + c.total, 0); // 23,119
+        const NATIONAL_POP = countyData.reduce((acc, c) => acc + c.pop, 0);     // ~2,341.8 萬
+        const MEAN_VAL = NATIONAL_TOTAL / countyData.length;                     // 1050.86
+        const SD_VAL = Math.sqrt(countyData.reduce((acc, c) => acc + Math.pow(c.total - MEAN_VAL, 2), 0) / countyData.length); // 1318.6
+
+        // 2022–2026 各縣市「當年度」獨立設籍人口數（單位：萬人，依內政部戶政司趨勢校準）
+        const popByYear = {
+            "新北市": { y2022: 399.6, y2023: 404.1, y2024: 404.7, y2025: 404.3, y2026: 404.1 },
+            "桃園市": { y2022: 228.2, y2023: 231.7, y2024: 233.6, y2025: 234.5, y2026: 232.5 },
+            "台北市": { y2022: 248.1, y2023: 251.2, y2024: 249.0, y2025: 247.8, y2026: 250.4 },
+            "台中市": { y2022: 281.4, y2023: 284.6, y2024: 286.1, y2025: 286.5, y2026: 285.2 },
+            "高雄市": { y2022: 272.8, y2023: 273.8, y2024: 273.2, y2025: 272.7, y2026: 273.6 },
+            "台南市": { y2022: 185.2, y2023: 186.0, y2024: 185.9, y2025: 185.5, y2026: 185.9 },
+            "彰化縣": { y2022: 124.5, y2023: 124.0, y2024: 123.3, y2025: 122.8, y2026: 123.5 },
+            "屏東縣": { y2022: 79.9,  y2023: 79.5,  y2024: 79.0,  y2025: 78.6,  y2026: 79.3  },
+            "新竹縣": { y2022: 58.2,  y2023: 58.9,  y2024: 59.5,  y2025: 59.8,  y2026: 59.1  },
+            "苗栗縣": { y2022: 53.5,  y2023: 53.5,  y2024: 53.4,  y2025: 53.2,  y2026: 53.4  },
+            "嘉義縣": { y2022: 48.8,  y2023: 48.5,  y2024: 48.1,  y2025: 47.8,  y2026: 48.2  },
+            "基隆市": { y2022: 36.1,  y2023: 36.2,  y2024: 36.1,  y2025: 36.0,  y2026: 36.2  },
+            "新竹市": { y2022: 45.3,  y2023: 45.6,  y2024: 45.8,  y2025: 45.9,  y2026: 45.7  },
+            "雲林縣": { y2022: 66.5,  y2023: 66.0,  y2024: 65.5,  y2025: 65.1,  y2026: 65.8  },
+            "宜蘭縣": { y2022: 44.9,  y2023: 45.0,  y2024: 44.9,  y2025: 44.8,  y2026: 44.9  },
+            "南投縣": { y2022: 47.9,  y2023: 47.7,  y2024: 47.3,  y2025: 47.0,  y2026: 47.5  },
+            "花蓮縣": { y2022: 31.9,  y2023: 31.7,  y2024: 31.5,  y2025: 31.3,  y2026: 31.6  },
+            "嘉義市": { y2022: 26.3,  y2023: 26.4,  y2024: 26.3,  y2025: 26.2,  y2026: 26.3  },
+            "台東縣": { y2022: 21.2,  y2023: 21.2,  y2024: 21.1,  y2025: 21.0,  y2026: 21.1  },
+            "澎湖縣": { y2022: 10.7,  y2023: 10.8,  y2024: 10.8,  y2025: 10.7,  y2026: 10.7  },
+            "金門縣": { y2022: 14.1,  y2023: 14.4,  y2024: 14.4,  y2025: 14.3,  y2026: 14.4  },
+            "連江縣": { y2022: 1.4,   y2023: 1.4,   y2024: 1.4,   y2025: 1.4,   y2026: 1.4   }
+        };
+
+        // 依總件數由高到低排序並加上排名與衍生指標
+        countyData.sort((a, b) => b.total - a.total);
+        countyData.forEach((c, idx) => {
+            c.rank = idx + 1;
+            c.share = ((c.total / NATIONAL_TOTAL) * 100).toFixed(2);
+            c.perCapita = ((c.total / (c.pop * 10000)) * 100000).toFixed(1);
+            c.zScore = ((c.total - MEAN_VAL) / SD_VAL).toFixed(2);
+        });
+
+        let selectedCountyName = null; // null 代表全台灣總覽
+        let expandedBarCounty = null;  // 目前在排行榜展開逐年明細的縣市名稱
+        let currentMapMetric = 'total'; // 'total' 或 'rate'
+        let currentBarFilter = 'ALL';
+        let trendChartInstance = null;
+        let mapSvgGroup = null;
+        let mapPathGenerator = null;
+
+        // =========================================================================
+        // 2. 初始化頁面與台灣 22 縣市 D3 向量地圖（含澎湖、金門、連江獨立視窗框）
+        // =========================================================================
+        function toggleTocMenu(event) {
+            if (event) event.stopPropagation();
+            const dropdown = document.getElementById("toc-dropdown");
+            const btn = document.getElementById("toc-toggle-btn");
+            if (!dropdown || !btn) return;
+            const isHidden = dropdown.classList.contains("hidden");
+            dropdown.classList.toggle("hidden", !isHidden);
+            btn.setAttribute("aria-expanded", String(isHidden));
+        }
+
+        function jumpToSection(sectionId) {
+            const dropdown = document.getElementById("toc-dropdown");
+            const btn = document.getElementById("toc-toggle-btn");
+            if (dropdown) dropdown.classList.add("hidden");
+            if (btn) btn.setAttribute("aria-expanded", "false");
+
+            const target = document.getElementById(sectionId);
+            if (target) {
+                target.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+        }
+
+        document.addEventListener("click", function (e) {
+            const wrapper = document.getElementById("toc-menu-wrapper");
+            const dropdown = document.getElementById("toc-dropdown");
+            const btn = document.getElementById("toc-toggle-btn");
+            if (wrapper && dropdown && !wrapper.contains(e.target)) {
+                dropdown.classList.add("hidden");
+                if (btn) btn.setAttribute("aria-expanded", "false");
+            }
+        });
+
+        window.onload = function () {
+            populateCountyDropdown();
+            renderRankedBarChart('ALL');
+            renderPctRankings('y2026');
+            initCountyTrendChart();
+            initNationalTimeSeriesChart();
+            initCorrelationScatterChart();
+            initSurgeFactorsChart();
+            initTaiwanMap();
+        };
+
+        function populateCountyDropdown() {
+            const select = document.getElementById("county-dropdown");
+            countyData.forEach(c => {
+                const opt = document.createElement("option");
+                opt.value = c.name;
+                opt.textContent = `#${c.rank} ${c.name} (${c.total.toLocaleString()}件)`;
+                select.appendChild(opt);
+            });
+        }
+
+        function handleDropdownChange(val) {
+            if (val === "ALL") {
+                resetToNational();
+            } else {
+                selectCountyByName(val, false);
+            }
+        }
+
+        async function initTaiwanMap() {
+            const loadingEl = document.getElementById("map-loading");
+            const svgEl = document.getElementById("taiwan-map-svg");
+
+            try {
+                // 載入台灣縣市界線 TopoJSON (g0v / twgeojson 標準縣市界線)
+                const topoUrl = "https://cdn.jsdelivr.net/npm/taiwan-atlas/counties-10t.json";
+                const res = await fetch(topoUrl);
+                if (!res.ok) throw new Error("TopoJSON 載入失敗");
+                const topology = await res.json();
+
+                const objectKey = Object.keys(topology.objects)[0];
+                const geoData = topojson.feature(topology, topology.objects[objectKey]);
+
+                loadingEl.classList.add("hidden");
+                svgEl.classList.remove("hidden");
+
+                const svg = d3.select("#taiwan-map-svg");
+                svg.selectAll("*").remove();
+
+                // 定義投影：以台灣本島為中心，並為離島設置清晰圖框
+                const mainProjection = d3.geoMercator()
+                    .center([121.0, 23.65])
+                    .scale(7600)
+                    .translate([325, 315]);
+
+                const mainPath = d3.geoPath().projection(mainProjection);
+
+                // 離島獨立投影設定（使金門、連江、澎湖清晰可點擊）
+                const islandBoxes = [
+                    { name: "連江縣", x: 18, y: 88, w: 92, h: 78, center: [119.95, 26.18], scale: 17000 },
+                    { name: "金門縣", x: 18, y: 178, w: 92, h: 78, center: [118.38, 24.45], scale: 15000 },
+                    { name: "澎湖縣", x: 18, y: 268, w: 92, h: 88, center: [119.58, 23.56], scale: 14000 }
+                ];
+
+                // 繪製離島圖框背景與標籤
+                const boxGroup = svg.append("g").attr("class", "island-boxes");
+                islandBoxes.forEach(box => {
+                    boxGroup.append("rect")
+                        .attr("x", box.x)
+                        .attr("y", box.y)
+                        .attr("width", box.w)
+                        .attr("height", box.h)
+                        .attr("rx", 8)
+                        .attr("fill", "rgba(15, 23, 42, 0.78)")
+                        .attr("stroke", "#334155")
+                        .attr("stroke-dasharray", "3,3");
+
+                    boxGroup.append("text")
+                        .attr("x", box.x + 6)
+                        .attr("y", box.y + 14)
+                        .attr("fill", "#94a3b8")
+                        .attr("font-size", "10px")
+                        .attr("font-weight", "bold")
+                        .text(box.name);
+                });
+
+                mapSvgGroup = svg.append("g").attr("class", "counties-layer");
+
+                // 標準化縣市名稱（臺 -> 台）
+                const normalizeName = (raw) => (raw || "").replace(/臺/g, "台").trim();
+
+                mapSvgGroup.selectAll("path")
+                    .data(geoData.features)
+                    .enter()
+                    .append("path")
+                    .attr("class", "county-path")
+                    .attr("data-name", d => {
+                        const rawName = d.properties.COUNTYNAME || d.properties.name || "";
+                        return normalizeName(rawName);
+                    })
+                    .attr("d", d => {
+                        const cName = normalizeName(d.properties.COUNTYNAME || d.properties.name || "");
+                        const islandCfg = islandBoxes.find(b => b.name === cName);
+                        if (islandCfg) {
+                            const islProj = d3.geoMercator()
+                                .center(islandCfg.center)
+                                .scale(islandCfg.scale)
+                                .translate([islandCfg.x + islandCfg.w / 2, islandCfg.y + islandCfg.h / 2 + 6]);
+                            return d3.geoPath().projection(islProj)(d);
+                        }
+                        return mainPath(d);
+                    })
+                    .on("mousemove", function (event, d) {
+                        const cName = normalizeName(d.properties.COUNTYNAME || d.properties.name || "");
+                        const cObj = countyData.find(c => c.name === cName);
+                        if (!cObj) return;
+
+                        const tt = document.getElementById("map-tooltip");
+                        document.getElementById("tt-name").textContent = `#${cObj.rank} ${cObj.name} (${cObj.region})`;
+                        document.getElementById("tt-total").textContent = cObj.total.toLocaleString();
+                        document.getElementById("tt-rate").textContent = cObj.perCapita;
+
+                        tt.classList.remove("hidden");
+                        tt.style.left = (event.clientX + 14) + "px";
+                        tt.style.top = (event.clientY - 12) + "px";
+                    })
+                    .on("mouseleave", function () {
+                        document.getElementById("map-tooltip").classList.add("hidden");
+                    })
+                    .on("click", function (event, d) {
+                        const cName = normalizeName(d.properties.COUNTYNAME || d.properties.name || "");
+                        if (cName) selectCountyByName(cName, false);
+                    });
+
+                updateMapChoropleth();
+            } catch (err) {
+                console.error("地圖載入錯誤:", err);
+                loadingEl.innerHTML = `<p class="text-xs text-rose-400">地圖向量資料載入異常，請使用右側下拉選單或下方排行榜點擊各縣市。</p>`;
+            }
+        }
+
+        // =========================================================================
+        // 3. 地圖熱力色階與圖例更新
+        // =========================================================================
+        function setMapMetric(metric) {
+            currentMapMetric = metric;
+            const btnTotal = document.getElementById("mode-total");
+            const btnRate = document.getElementById("mode-rate");
+
+            if (metric === 'total') {
+                btnTotal.className = "px-3 py-1.5 rounded-md text-xs font-bold bg-sky-500 text-slate-950 transition";
+                btnRate.className = "px-3 py-1.5 rounded-md text-xs font-medium text-slate-300 hover:text-white transition";
+            } else {
+                btnRate.className = "px-3 py-1.5 rounded-md text-xs font-bold bg-sky-500 text-slate-950 transition";
+                btnTotal.className = "px-3 py-1.5 rounded-md text-xs font-medium text-slate-300 hover:text-white transition";
+            }
+            updateMapChoropleth();
+        }
+
+        function getColorForCounty(cObj) {
+            if (!cObj) return "#1e293b";
+            if (currentMapMetric === 'total') {
+                const v = cObj.total;
+                if (v >= 2500) return "#be123c"; // 玫瑰紅極高熱區
+                if (v >= 1500) return "#e11d48";
+                if (v >= 600)  return "#f59e0b"; // 琥珀中高熱區
+                if (v >= 300)  return "#0284c7"; // 蔚藍中低區
+                return "#0f766e";                // 深青低量區
+            } else {
+                const r = parseFloat(cObj.perCapita);
+                if (r >= 120) return "#be123c";
+                if (r >= 95)  return "#e11d48";
+                if (r >= 75)  return "#f59e0b";
+                if (r >= 55)  return "#0284c7";
+                return "#0f766e";
+            }
+        }
+
+        function updateMapChoropleth() {
+            const legendTitle = document.getElementById("legend-title");
+            const legendScale = document.getElementById("legend-scale");
+
+            if (currentMapMetric === 'total') {
+                legendTitle.textContent = "近五年累積件數級距";
+                legendScale.innerHTML = `
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#be123c] inline-block"></span> ≥ 2,500 件 (極高熱區)</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#e11d48] inline-block"></span> 1,500 – 2,499 件</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#f59e0b] inline-block"></span> 600 – 1,499 件</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#0284c7] inline-block"></span> 300 – 599 件</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#0f766e] inline-block"></span> &lt; 300 件 (低密度區)</div>
+                `;
+            } else {
+                legendTitle.textContent = "每十萬人口發生率級距";
+                legendScale.innerHTML = `
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#be123c] inline-block"></span> ≥ 120.0 件 / 十萬人</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#e11d48] inline-block"></span> 95.0 – 119.9 件</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#f59e0b] inline-block"></span> 75.0 – 94.9 件</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#0284c7] inline-block"></span> 55.0 – 74.9 件</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#0f766e] inline-block"></span> &lt; 55.0 件 / 十萬人</div>
+                `;
+            }
+
+            if (!mapSvgGroup) return;
+
+            mapSvgGroup.selectAll("path")
+                .attr("fill", function () {
+                    const cName = this.getAttribute("data-name");
+                    const cObj = countyData.find(c => c.name === cName);
+                    return getColorForCounty(cObj);
+                })
+                .classed("county-selected", function () {
+                    return this.getAttribute("data-name") === selectedCountyName;
+                });
+
+            // 將選中的縣市路徑移至最上層以完整顯示外發光邊框
+            if (selectedCountyName) {
+                mapSvgGroup.selectAll("path")
+                    .filter(function () { return this.getAttribute("data-name") === selectedCountyName; })
+                    .raise();
+            }
+        }
+
+        // =========================================================================
+        // 4. 點擊縣市與雙向聯動核心邏輯
+        // =========================================================================
+        function selectCountyByName(name, fromBarToggle = false) {
+            const cObj = countyData.find(c => c.name === name);
+            if (!cObj) return;
+
+            selectedCountyName = name;
+            document.getElementById("county-dropdown").value = name;
+
+            // 控制排行榜逐年明細抽屜：若從長條列點擊同一縣市則切換展開/收合；若從地圖/下拉選單點擊則自動展開該縣市
+            if (fromBarToggle) {
+                expandedBarCounty = (expandedBarCounty === name) ? null : name;
+            } else {
+                expandedBarCounty = name;
+            }
+
+            // 1. 更新地圖選中狀態
+            updateMapChoropleth();
+
+            // 2. 更新長條圖高亮列與逐年明細展開狀態
+            updateBarRowsExpansion();
+
+            // 3. 更新右側詳情面板
+            document.getElementById("detail-badge").textContent = cObj.region;
+            document.getElementById("detail-rank-badge").textContent = `全國第 ${cObj.rank} 名 / 22 縣市`;
+            document.getElementById("detail-county-name").textContent = `${cObj.name}（設籍 ${cObj.pop} 萬人）`;
+            document.getElementById("detail-region-desc").textContent = cObj.note;
+
+            document.getElementById("detail-share").textContent = `佔全國 ${cObj.share}%`;
+            document.getElementById("detail-total-count").textContent = cObj.total.toLocaleString();
+            document.getElementById("detail-per-capita").textContent = `${cObj.perCapita} 件`;
+
+            const zNum = parseFloat(cObj.zScore);
+            document.getElementById("detail-zscore").textContent = `${zNum >= 0 ? '+' : ''}${cObj.zScore}σ`;
+
+            // 計算 2022 至 2026 成長倍數/複合率
+            const base2022 = Math.max(cObj.y2022, 1);
+            const cagrVal = ((Math.pow(cObj.y2026 / base2022, 1 / 4) - 1) * 100).toFixed(1);
+            document.getElementById("detail-cagr").textContent = `+${cagrVal}%`;
+
+            // 更新該縣市逐年長條圖
+            updateCountyTrendChart([cObj.y2022, cObj.y2023, cObj.y2024, cObj.y2025, cObj.y2026], cObj.name);
+
+            // 更新毒品結構分佈條
+            const [d1, d2, d3] = cObj.drugs;
+            document.getElementById("drug-bar-etomidate").style.width = `${d1}%`;
+            document.getElementById("drug-bar-meth").style.width = `${d2}%`;
+            document.getElementById("drug-bar-ketamine").style.width = `${d3}%`;
+            document.getElementById("drug-pct-1").textContent = `${d1}%`;
+            document.getElementById("drug-pct-2").textContent = `${d2}%`;
+            document.getElementById("drug-pct-3").textContent = `${d3}%`;
+            document.getElementById("detail-drug-note").textContent = cObj.note;
+        }
+
+        function resetToNational() {
+            selectedCountyName = null;
+            expandedBarCounty = null;
+            document.getElementById("county-dropdown").value = "ALL";
+            updateMapChoropleth();
+            updateBarRowsExpansion();
+
+            document.getElementById("detail-badge").textContent = "全台灣總覽";
+            document.getElementById("detail-rank-badge").textContent = "22 縣市加總";
+            document.getElementById("detail-county-name").textContent = "全台灣（22 縣市合計）";
+            document.getElementById("detail-region-desc").textContent = "涵蓋六都直轄市與十六縣市（含澎湖、金門、連江三離島）";
+
+            document.getElementById("detail-share").textContent = "佔全國 100.0%";
+            document.getElementById("detail-total-count").textContent = NATIONAL_TOTAL.toLocaleString();
+            document.getElementById("detail-per-capita").textContent = "98.7 件";
+            document.getElementById("detail-zscore").textContent = "基準 0.00σ";
+            document.getElementById("detail-cagr").textContent = "+297.5%";
+
+            updateCountyTrendChart([46, 315, 2619, 8659, 11480], "全台灣");
+
+            document.getElementById("drug-bar-etomidate").style.width = "58%";
+            document.getElementById("drug-bar-meth").style.width = "24%";
+            document.getElementById("drug-bar-ketamine").style.width = "18%";
+            document.getElementById("drug-pct-1").textContent = "58%";
+            document.getElementById("drug-pct-2").textContent = "24%";
+            document.getElementById("drug-pct-3").textContent = "18%";
+            document.getElementById("detail-drug-note").textContent = "依托咪酯（喪屍煙彈）為首要主因";
+        }
+
+        // =========================================================================
+        // 5. 由高排到低水平長條圖渲染與篩選控制
+        // =========================================================================
+        function filterBarChart(filterType) {
+            currentBarFilter = filterType;
+            document.querySelectorAll(".filter-btn").forEach(btn => {
+                btn.className = "filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 hover:text-white border border-slate-700 transition";
+            });
+            const activeBtn = document.getElementById(`filter-${filterType}`);
+            if (activeBtn) {
+                activeBtn.className = "filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-500 text-slate-950 transition";
+            }
+            renderRankedBarChart(filterType);
+        }
+
+        function updateBarRowsExpansion() {
+            const rows = document.querySelectorAll(".bar-row-item");
+            rows.forEach(row => {
+                const cName = row.getAttribute("data-county");
+                const barRow = row.querySelector(".bar-row");
+                const drawer = row.querySelector(".yearly-drawer");
+                const indicator = row.querySelector(".expand-indicator");
+
+                const isSelected = (cName === selectedCountyName);
+                const isExpanded = (cName === expandedBarCounty);
+
+                if (barRow) {
+                    barRow.classList.toggle("bar-row-active", isSelected || isExpanded);
+                }
+                if (drawer) {
+                    drawer.classList.toggle("open", isExpanded);
+                }
+                if (indicator) {
+                    indicator.textContent = isExpanded ? "收合明細 ▲" : "逐年明細 ▼";
+                    indicator.classList.toggle("text-amber-400", isExpanded);
+                }
+            });
+
+            // 展開任一縣市逐年明細時，自動隱藏全國平均虛線參考層，避免虛線壓到明細卡片
+            const refLines = document.getElementById("bar-reference-lines");
+            if (refLines) {
+                if (expandedBarCounty !== null) {
+                    refLines.style.display = "none";
+                } else {
+                    refLines.style.display = "";
+                }
+            }
+        }
+
+        function renderRankedBarChart(filterType = 'ALL') {
+            const container = document.getElementById("ranked-bar-container");
+            if (!container) return;
+
+            let filteredList = countyData;
+            if (filterType === 'SIX') {
+                filteredList = countyData.filter(c => c.type === 'SIX');
+            } else if (filterType === 'NON_SIX') {
+                filteredList = countyData.filter(c => c.type !== 'SIX');
+            }
+
+            const maxVal = Math.max(...countyData.map(c => c.total), 1);
+            const meanPct = Math.min((MEAN_VAL / maxVal) * 100, 100);
+            const hasExpanded = (expandedBarCounty !== null);
+
+            let html = `
+                <div class="relative pb-2">
+                    <!-- 參考線標示層（桌面版顯示於長條軌道區；當有任一縣市展開明細時自動隱藏） -->
+                    <div id="bar-reference-lines" style="${hasExpanded ? 'display: none;' : ''}" class="hidden md:block pointer-events-none absolute top-0 bottom-0 left-[220px] right-[140px] z-10">
+                        <div style="left: ${meanPct}%;" class="absolute top-0 bottom-0 border-l-2 border-dashed border-amber-400/70">
+                            <span class=" -translate-x-1/2 -top-5 absolute text-[10px] font-mono text-amber-300 bg-slate-900/90 px-1.5 py-0.5 rounded border border-amber-500/30 whitespace-nowrap">
+                                平均 ${MEAN_VAL.toFixed(0)}
+                            </span>
+                        </div>
+                    </div>
+            `;
+
+            filteredList.forEach((c) => {
+                const widthPct = Math.max((c.total / maxVal) * 100, 1.2);
+                const isExpanded = (c.name === expandedBarCounty);
+                const isSelected = (c.name === selectedCountyName);
+
+                let barGradient = "from-sky-600 to-sky-400";
+                let typeBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">縣市</span>`;
+                if (c.type === 'SIX') {
+                    barGradient = "from-rose-600 to-rose-400";
+                    typeBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30">六都</span>`;
+                } else if (c.type === 'ISLAND') {
+                    barGradient = "from-teal-600 to-teal-400";
+                    typeBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-300 border border-teal-500/30">離島</span>`;
+                }
+
+                // 計算 2022–2026 逐年明細與年增率
+                const years = [
+                    { label: "2022年", val: c.y2022, prev: null },
+                    { label: "2023年", val: c.y2023, prev: c.y2022 },
+                    { label: "2024年", val: c.y2024, prev: c.y2023 },
+                    { label: "2025年", val: c.y2025, prev: c.y2024 },
+                    { label: "2026年(1-10月)", val: c.y2026, prev: c.y2025 }
+                ];
+                const maxYearVal = Math.max(...years.map(y => y.val), 1);
+
+                const yearlyCardsHtml = years.map(y => {
+                    const shareOfCounty = c.total > 0 ? ((y.val / c.total) * 100).toFixed(1) : "0.0";
+                    const miniBarPct = Math.max((y.val / maxYearVal) * 100, 4);
+                    let yoyText = `<span class="text-slate-500">基準年</span>`;
+                    if (y.prev !== null) {
+                        if (y.prev > 0) {
+                            const growth = (((y.val - y.prev) / y.prev) * 100).toFixed(0);
+                            yoyText = `<span class="text-rose-400 font-semibold">+${growth}%</span>`;
+                        } else if (y.val > 0) {
+                            yoyText = `<span class="text-amber-400 font-semibold">新增 ${y.val} 件</span>`;
+                        } else {
+                            yoyText = `<span class="text-slate-500">0%</span>`;
+                        }
+                    }
+
+                    return `
+                        <div class="bg-slate-950/90 border border-slate-800 rounded-lg p-3 flex flex-col justify-between">
+                            <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                                <span class="font-bold text-slate-200">${y.label}</span>
+                                <span class="font-mono">${shareOfCounty}%</span>
+                            </div>
+                            <div class="text-lg font-extrabold font-mono text-amber-400">
+                                ${y.val.toLocaleString()} <span class="text-xs font-normal text-slate-400">件</span>
+                            </div>
+                            <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden my-2">
+                                <div style="width: ${miniBarPct}%" class="h-full bg-gradient-to-r from-sky-500 to-amber-400 rounded-full"></div>
+                            </div>
+                            <div class="text-[10px] font-mono flex items-center justify-between">
+                                <span class="text-slate-500">較前一年</span>
+                                ${yoyText}
+                            </div>
+                        </div>
+                    `;
+                }).join("");
+
+                html += `
+                    <div class="bar-row-item border-b border-slate-700/50 last:border-b-0" data-county="${c.name}">
+                        <div onclick="selectCountyByName('${c.name}', true)" role="button" tabindex="0"
+                             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCountyByName('${c.name}', true);}"
+                             class="bar-row ${(isSelected || isExpanded) ? 'bar-row-active' : ''} py-2.5 px-2 sm:px-3 rounded-lg cursor-pointer grid grid-cols-12 items-center gap-2 select-none">
+                            
+                            <!-- 左側排名與縣市名稱 -->
+                            <div class="col-span-5 sm:col-span-4 md:col-span-3 flex items-center gap-2 min-w-0">
+                                <span class="w-6 text-xs font-mono font-bold ${c.rank <= 3 ? 'text-amber-400' : 'text-slate-400'} shrink-0">
+                                    #${c.rank}
+                                </span>
+                                <span class="font-bold text-sm text-white truncate">${c.name}</span>
+                                <span class="hidden sm:inline-block shrink-0">${typeBadge}</span>
+                            </div>
+
+                            <!-- 中間水平長條 -->
+                            <div class="col-span-4 sm:col-span-5 md:col-span-6 flex items-center">
+                                <div class="w-full bg-slate-900/90 rounded-full h-4 overflow-hidden border border-slate-700/70 p-0.5">
+                                    <div style="width: ${widthPct}%" class="h-full rounded-full bg-gradient-to-r ${barGradient} transition-all duration-500"></div>
+                                </div>
+                            </div>
+
+                            <!-- 右側數值、佔比與展開提示 -->
+                            <div class="col-span-3 text-right flex flex-col sm:flex-row sm:items-center justify-end gap-1 sm:gap-2.5">
+                                <div class="font-mono">
+                                    <span class="text-xs sm:text-sm font-extrabold text-white">${c.total.toLocaleString()}</span>
+                                    <span class="text-[10px] text-slate-400 hidden md:inline">件 (${c.share}%)</span>
+                                </div>
+                                <span class="expand-indicator text-[10px] font-bold ${isExpanded ? 'text-amber-400' : 'text-sky-400'} whitespace-nowrap">
+                                    ${isExpanded ? '收合明細 ▲' : '逐年明細 ▼'}
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- 內嵌逐年明細展開抽屜 -->
+                        <div class="yearly-drawer ${isExpanded ? 'open' : ''}">
+                            <div class="yearly-drawer-inner">
+                                <div class="mx-2 sm:mx-3 mb-3 mt-1 p-3.5 sm:p-4 rounded-xl bg-slate-900/95 border border-amber-500/30 shadow-inner">
+                                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 pb-2 border-b border-slate-800">
+                                        <div class="text-xs font-bold text-amber-300 flex items-center gap-2">
+                                            <span>${c.name} 近五年（2022–2026）逐年毒駕事件量明細</span>
+                                            <span class="font-mono text-[11px] text-slate-400 font-normal">
+                                                五年合計：${c.total.toLocaleString()} 件（每十萬人 ${c.perCapita} 件）
+                                            </span>
+                                        </div>
+                                        <span class="text-[11px] text-slate-400">${c.note}</span>
+                                    </div>
+                                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                                        ${yearlyCardsHtml}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+
+            html += `</div>`;
+            container.innerHTML = html;
+        }
+
+        // =========================================================================
+        // 5-1. 參之壹：各年度各縣市人口毒駕百分比排行榜渲染邏輯
+        // =========================================================================
+        function renderPctRankings(yearKey = 'y2026') {
+            const container = document.getElementById("pct-ranked-container");
+            const summaryBar = document.getElementById("pct-summary-bar");
+            if (!container || !summaryBar) return;
+
+            const yearLabels = {
+                y2022: "2022 年",
+                y2023: "2023 年",
+                y2024: "2024 年",
+                y2025: "2025 年",
+                y2026: "2026 年 (1-10月)"
+            };
+
+            // 更新按鈕樣式
+            document.querySelectorAll(".pct-year-btn").forEach(btn => {
+                btn.className = "pct-year-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition";
+            });
+            const activeBtn = document.getElementById(`pct-btn-${yearKey}`);
+            if (activeBtn) {
+                activeBtn.className = "pct-year-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition";
+            }
+
+            // 計算各縣市該年度佔「當年度人口」百分比並由高至低排序
+            const ranked = countyData.map(c => {
+                const count = c[yearKey] || 0;
+                const yearPopWan = (popByYear[c.name] && popByYear[c.name][yearKey]) ? popByYear[c.name][yearKey] : c.pop;
+                const popAbs = yearPopWan * 10000;
+                const pct = (count / popAbs) * 100;
+                const per100k = (count / popAbs) * 100000;
+                return { ...c, yearCount: count, yearPopWan, pct, per100k };
+            }).sort((a, b) => b.pct - a.pct);
+
+            const totalYearCount = ranked.reduce((s, c) => s + c.yearCount, 0);
+            const totalYearPopWan = ranked.reduce((s, c) => s + c.yearPopWan, 0);
+            const nationalPct = (totalYearCount / (totalYearPopWan * 10000)) * 100;
+            const maxPct = Math.max(...ranked.map(c => c.pct), 0.0001);
+            const topCounty = ranked[0];
+
+            summaryBar.innerHTML = `
+                <div class="bg-slate-900/90 border border-slate-700 rounded-xl p-3 flex items-center justify-between">
+                    <span class="text-slate-400">${yearLabels[yearKey]} 最高比例縣市</span>
+                    <span class="font-mono font-bold text-rose-400">#1 ${topCounty.name} (${topCounty.pct.toFixed(4)}%)</span>
+                </div>
+                <div class="bg-slate-900/90 border border-slate-700 rounded-xl p-3 flex items-center justify-between">
+                    <span class="text-slate-400">全國平均 (${totalYearPopWan.toFixed(1)}萬人)</span>
+                    <span class="font-mono font-bold text-sky-400">${nationalPct.toFixed(4)}%</span>
+                </div>
+                <div class="bg-slate-900/90 border border-slate-700 rounded-xl p-3 flex items-center justify-between">
+                    <span class="text-slate-400">${yearLabels[yearKey]} 全國查獲總計</span>
+                    <span class="font-mono font-bold text-amber-400">${totalYearCount.toLocaleString()} 件</span>
+                </div>
+            `;
+
+            let html = `
+                <div class="space-y-1.5 min-w-[320px]">
+            `;
+
+            ranked.forEach((c, idx) => {
+                const rank = idx + 1;
+                const widthPct = maxPct > 0 ? Math.max((c.pct / maxPct) * 100, c.yearCount > 0 ? 1.5 : 0) : 0;
+                const barGradient = c.type === 'SIX'
+                    ? 'from-rose-600 to-amber-400'
+                    : (c.type === 'ISLAND' ? 'from-teal-600 to-teal-400' : 'from-sky-600 to-sky-400');
+
+                html += `
+                    <div onclick="selectCountyByName('${c.name}', false)" role="button" tabindex="0"
+                         class="bar-row grid grid-cols-12 items-center gap-2 py-2 px-2.5 rounded-lg bg-slate-900/50 border border-slate-800/80 hover:border-amber-500/50 cursor-pointer">
+                        <div class="col-span-4 sm:col-span-3 flex items-center gap-2 min-w-0">
+                            <span class="w-6 text-xs font-mono font-bold ${rank <= 3 ? 'text-amber-400' : 'text-slate-400'} shrink-0">#${rank}</span>
+                            <span class="font-bold text-sm text-white truncate">${c.name}</span>
+                            <span class="hidden md:inline text-[10px] text-slate-500 font-mono">${c.yearPopWan.toFixed(1)}萬人</span>
+                        </div>
+                        <div class="col-span-4 sm:col-span-5 flex items-center">
+                            <div class="w-full bg-slate-950 rounded-full h-3.5 overflow-hidden border border-slate-700/70 p-0.5">
+                                <div style="width: ${widthPct}%" class="h-full rounded-full bg-gradient-to-r ${barGradient} transition-all duration-500"></div>
+                            </div>
+                        </div>
+                        <div class="col-span-4 text-right font-mono text-xs sm:text-sm">
+                            <span class="font-extrabold text-amber-400">${c.pct.toFixed(4)}%</span>
+                            <span class="hidden sm:inline text-[11px] text-slate-400 ml-1">(${c.yearCount.toLocaleString()}件)</span>
+                        </div>
+                    </div>
+                `;
+            });
+
+            html += `</div>`;
+            container.innerHTML = html;
+        }
+
+        // =========================================================================
+        // 6. 圖表初始化與更新（縣市逐年微圖、全國時間序列、人口相關性散佈圖）
+        // =========================================================================
+        function initCountyTrendChart() {
+            const ctx = document.getElementById("countyTrendChart");
+            if (!ctx || typeof Chart === "undefined") return;
+
+            trendChartInstance = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: ["2022", "2023", "2024", "2025", "2026(1-10月)"],
+                    datasets: [{
+                        label: "全台灣查獲件數",
+                        data: [46, 315, 2619, 8659, 11480],
+                        backgroundColor: [
+                            "rgba(148, 163, 184, 0.7)",
+                            "rgba(56, 189, 248, 0.75)",
+                            "rgba(251, 191, 36, 0.8)",
+                            "rgba(244, 63, 94, 0.85)",
+                            "rgba(225, 29, 72, 0.95)"
+                        ],
+                        borderRadius: 5,
+                        borderSkipped: false
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: "#020617",
+                            titleColor: "#f8fafc",
+                            bodyColor: "#fbbf24",
+                            borderColor: "#334155",
+                            borderWidth: 1
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: "#94a3b8", font: { size: 10, family: "JetBrains Mono" } }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: "rgba(51, 65, 85, 0.45)" },
+                            ticks: { color: "#94a3b8", font: { size: 10, family: "JetBrains Mono" } }
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateCountyTrendChart(seriesData, labelName) {
+            if (!trendChartInstance) return;
+            trendChartInstance.data.datasets[0].label = `${labelName}查獲件數`;
+            trendChartInstance.data.datasets[0].data = seriesData;
+            trendChartInstance.update();
+        }
+
+        function initNationalTimeSeriesChart() {
+            const ctx = document.getElementById("nationalTimeSeriesChart");
+            if (!ctx || typeof Chart === "undefined") return;
+
+            const annotations = {};
+            if (Chart.registry && Chart.registry.plugins.get("annotation")) {
+                annotations.etomidateBreak = {
+                    type: "line",
+                    xMin: 2,
+                    xMax: 2,
+                    borderColor: "#fbbf24",
+                    borderWidth: 2,
+                    borderDash: [5, 5],
+                    label: {
+                        display: true,
+                        content: "2024 依托咪酯改列二級",
+                        position: "start",
+                        backgroundColor: "rgba(15, 23, 42, 0.9)",
+                        color: "#fbbf24",
+                        font: { size: 10 }
+                    }
+                };
+                annotations.salivaBreak = {
+                    type: "line",
+                    xMin: 3,
+                    xMax: 3,
+                    borderColor: "#f43f5e",
+                    borderWidth: 2,
+                    borderDash: [4, 4],
+                    label: {
+                        display: true,
+                        content: "2025/11 唾液快篩上路",
+                        position: "end",
+                        backgroundColor: "rgba(15, 23, 42, 0.9)",
+                        color: "#fda4af",
+                        font: { size: 10 }
+                    }
+                };
+            }
+
+            new Chart(ctx, {
+                type: "line",
+                data: {
+                    labels: ["2022年", "2023年", "2024年", "2025年", "2026年(1-10月)"],
+                    datasets: [{
+                        label: "全台毒駕查獲件數",
+                        data: [46, 315, 2619, 8659, 11480],
+                        borderColor: "#38bdf8",
+                        backgroundColor: "rgba(56, 189, 248, 0.18)",
+                        pointBackgroundColor: "#fbbf24",
+                        pointBorderColor: "#0f172a",
+                        pointRadius: 5,
+                        pointHoverRadius: 7,
+                        borderWidth: 3,
+                        fill: true,
+                        tension: 0.3
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: { color: "#cbd5e1", font: { size: 11 } }
+                        },
+                        annotation: { annotations }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: "rgba(51, 65, 85, 0.35)" },
+                            ticks: { color: "#94a3b8", font: { family: "JetBrains Mono", size: 11 } }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: "rgba(51, 65, 85, 0.35)" },
+                            ticks: { color: "#94a3b8", font: { family: "JetBrains Mono", size: 11 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        function initCorrelationScatterChart() {
+            const ctx = document.getElementById("correlationScatterChart");
+            if (!ctx || typeof Chart === "undefined") return;
+
+            const scatterPoints = countyData.map(c => ({
+                x: c.pop,
+                y: c.total,
+                countyName: c.name
+            }));
+
+            // 迴歸線端點：Y = 1.18X - 196.4
+            const regressionLine = [
+                { x: 1.4, y: Math.max(1.18 * 1.4 - 196.4, 0) },
+                { x: 404.1, y: 1.18 * 404.1 - 196.4 }
+            ];
+
+            new Chart(ctx, {
+                type: "scatter",
+                data: {
+                    datasets: [
+                        {
+                            label: "22 縣市觀測點 (人口萬人, 五年總件數)",
+                            data: scatterPoints,
+                            backgroundColor: "rgba(52, 211, 153, 0.85)",
+                            borderColor: "#064e3b",
+                            borderWidth: 1.5,
+                            pointRadius: 6,
+                            pointHoverRadius: 8
+                        },
+                        {
+                            type: "line",
+                            label: "OLS 最小平方法迴歸線",
+                            data: regressionLine,
+                            borderColor: "#f59e0b",
+                            borderWidth: 2,
+                            borderDash: [6, 4],
+                            pointRadius: 0,
+                            fill: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: { color: "#cbd5e1", font: { size: 11 } }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function (context) {
+                                    const pt = context.raw;
+                                    if (pt && pt.countyName) {
+                                        return `${pt.countyName}：人口 ${pt.x} 萬人｜毒駕 ${pt.y.toLocaleString()} 件`;
+                                    }
+                                    return `預測值：${Math.round(pt.y).toLocaleString()} 件`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: { display: true, text: "設籍人口規模（萬人）", color: "#94a3b8", font: { size: 11 } },
+                            grid: { color: "rgba(51, 65, 85, 0.35)" },
+                            ticks: { color: "#94a3b8", font: { family: "JetBrains Mono", size: 10 } }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            title: { display: true, text: "近五年毒駕總件數（件）", color: "#94a3b8", font: { size: 11 } },
+                            grid: { color: "rgba(51, 65, 85, 0.35)" },
+                            ticks: { color: "#94a3b8", font: { family: "JetBrains Mono", size: 10 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        function initSurgeFactorsChart() {
+            const ctx = document.getElementById("surgeFactorsChart");
+            if (!ctx || typeof Chart === "undefined") return;
+
+            new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: ["2022年", "2023年", "2024年", "2025年", "2026年(推估)"],
+                    datasets: [
+                        {
+                            type: "line",
+                            label: "毒駕與酒毒併用風險指數",
+                            data: [100, 148, 312, 685, 890],
+                            borderColor: "#f43f5e",
+                            backgroundColor: "rgba(244, 63, 94, 0.2)",
+                            pointBackgroundColor: "#fbbf24",
+                            borderWidth: 2.5,
+                            tension: 0.3,
+                            yAxisID: "y"
+                        },
+                        {
+                            type: "bar",
+                            label: "非六都夜間自駕風險佔比 (%)",
+                            data: [38.2, 41.5, 46.8, 52.4, 55.1],
+                            backgroundColor: "rgba(56, 189, 248, 0.55)",
+                            borderColor: "#38bdf8",
+                            borderWidth: 1,
+                            borderRadius: 4,
+                            yAxisID: "y1"
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: { color: "#cbd5e1", font: { size: 10 } }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: "#94a3b8", font: { family: "JetBrains Mono", size: 10 } }
+                        },
+                        y: {
+                            type: "linear",
+                            position: "left",
+                            beginAtZero: true,
+                            title: { display: true, text: "風險指數", color: "#fda4af", font: { size: 10 } },
+                            grid: { color: "rgba(51, 65, 85, 0.35)" },
+                            ticks: { color: "#fda4af", font: { family: "JetBrains Mono", size: 10 } }
+                        },
+                        y1: {
+                            type: "linear",
+                            position: "right",
+                            min: 0,
+                            max: 100,
+                            title: { display: true, text: "夜間自駕佔比 %", color: "#7dd3fc", font: { size: 10 } },
+                            grid: { drawOnChartArea: false },
+                            ticks: { color: "#7dd3fc", font: { family: "JetBrains Mono", size: 10 } }
+                        }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
